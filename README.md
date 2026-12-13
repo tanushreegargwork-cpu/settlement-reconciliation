@@ -54,4 +54,4 @@ No real order data. No real SKUs, prices, seller ids or settlement amounts: the 
 
 ## Credit
 
-Built with AI assistants at the owner's direction. The rules came from the person who does the reconciliation: which columns match, that the SKU resolves a duplicate invoice, that the offer amount has to come back in, and that a return must not have its charges subtracted.
+Built with AI assistants under my direction. The rules came from the person who does the reconciliation: which columns match, that the SKU resolves a duplicate invoice, that the offer amount has to come back in, and that a return must not have its charges subtracted.
