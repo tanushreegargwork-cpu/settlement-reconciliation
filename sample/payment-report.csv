@@ -1,0 +1,7 @@
+invoice_no,sku,order_id,selling_price,charge_commission,charge_shipping,charge_other,tcs,tds,total_offer_amount,bank_settlement,protection_fund,share
+INV-2001,ABBF-2600,ORD-8801,1000.00,50,20,0,10,0,0,917.40,0,0
+INV-2002,CDMX-1187,ORD-8802,800.00,40,0,0,0,0,100.00,852.80,0,20
+INV-2003,EFBS-3073,ORD-8803,500.00,30,0,0,0,0,0,460.00,0,0
+INV-2004,ABBF-2600,ORD-8804,1200.00,60,0,0,0,0,0,1129.20,0,0
+INV-2004,GHBF-2812,ORD-8805,600.00,20,0,0,0,0,0,600.00,0,0
+INV-2999,ABCQ-1174,ORD-8999,300.00,10,0,0,0,0,0,282.00,0,0

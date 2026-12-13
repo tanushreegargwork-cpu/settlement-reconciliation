@@ -1,0 +1,7 @@
+invoice_no,sku,type,selling_price,offer_amount,tcs,tds,settlement_amount
+INV-2001,ABBF-2600,sale,1000.00,0,10,0,917.40
+INV-2002,CDMX-1187,sale,800.00,100,0,0,852.80
+INV-2003,EFBS-3073,sale,500.00,0,0,0,464.60
+INV-2004,ABBF-2600,sale,1200.00,0,0,0,1129.20
+INV-2004,GHBF-2812,return,600.00,0,0,0,600.00
+INV-2005,GHBF-2812,sale,900.00,0,0,0,830.00

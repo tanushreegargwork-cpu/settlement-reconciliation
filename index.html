@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settlement reconciliation</title>
+<style>
+  :root { --ink:#16181d; --mute:#6b7280; --line:#e5e7eb; --bg:#f7f7f8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:22px 24px 6px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  p.sub { margin:0; color:var(--mute); font-size:13px; }
+  main { padding:16px 24px 40px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:820px){ .grid { grid-template-columns:1fr; } }
+  section { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); margin:0 0 10px; }
+  .drop { border:1.5px dashed #cbd5e1; border-radius:9px; padding:16px; text-align:center; color:var(--mute); font-size:13px; background:#fbfbfc; }
+  .drop.over { border-color:#111827; color:#111827; }
+  .drop.ok { border-style:solid; border-color:#86efac; background:#f3fbf5; color:#166534; }
+  textarea { width:100%; min-height:96px; margin-top:10px; font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; padding:9px; border:1px solid var(--line); border-radius:7px; }
+  button { font:inherit; font-weight:600; font-size:13px; padding:9px 14px; border-radius:7px; border:1px solid #111827; background:#111827; color:#fff; cursor:pointer; }
+  button.ghost { background:#fff; color:#111827; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; align-items:center; }
+  .summary { display:flex; gap:8px; flex-wrap:wrap; margin:16px 0 6px; }
+  .stat { background:#fff; border:1px solid var(--line); border-radius:9px; padding:9px 12px; font-size:13px; }
+  .stat b { font-size:17px; display:block; }
+  .stat.bad b { color:#9f1d1d; }
+  .stat.warn b { color:#92400e; }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:9px; overflow:hidden; font-size:12.5px; }
+  th, td { text-align:left; padding:7px 9px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { background:#fafafa; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); }
+  tr:last-child td { border-bottom:none; }
+  .pill { font-size:11px; padding:2px 7px; border-radius:99px; font-weight:600; background:#eef2f7; color:#475569; white-space:nowrap; }
+  .pill.paid { background:#e7f6ec; color:#166534; }
+  .pill.fail { background:#fdecec; color:#9f1d1d; }
+  .pill.return { background:#fff4e5; color:#92400e; }
+  .pill.unsettled { background:#eef2f7; color:#334155; }
+  .muted { color:var(--mute); }
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Settlement reconciliation</h1>
+  <p class="sub">Drop the order sheet and the marketplace payment report. It matches them, runs the checks, and tells you which lines fail which one.</p>
+</header>
+<main>
+  <div class="grid">
+    <section>
+      <h2>Order sheet</h2>
+      <div class="drop" id="dropOrders">Drop the order sheet .csv here</div>
+      <textarea id="orders" spellcheck="false" placeholder="invoice_no,sku,type,selling_price,offer_amount,tcs,tds,settlement_amount"></textarea>
+    </section>
+    <section>
+      <h2>Payment report</h2>
+      <div class="drop" id="dropPayments">Drop the payment report .csv here</div>
+      <textarea id="payments" spellcheck="false" placeholder="invoice_no,sku,order_id,selling_price,charge_commission,...,bank_settlement"></textarea>
+    </section>
+  </div>
+
+  <div class="row">
+    <button id="run">Run the checks</button>
+    <button id="demo" class="ghost">Load sample files</button>
+    <button id="download" class="ghost" disabled>Download results as CSV</button>
+    <span id="error" style="color:#9f1d1d;font-size:13px"></span>
+  </div>
+
+  <div id="results" class="hidden">
+    <div class="summary" id="summary"></div>
+    <h2>Lines</h2>
+    <table id="lineTable"><thead></thead><tbody></tbody></table>
+    <h2 style="margin-top:22px">Paid but not in the order sheet</h2>
+    <table id="orphanTable"><thead></thead><tbody></tbody></table>
+    <p class="muted" style="font-size:12.5px;margin-top:12px">Charges from the payment report are shown with 18% tax added. For a sale the expected bank settlement is selling price plus the offer amount minus those charges; for a return it is the selling price, with the charges shown and not subtracted.</p>
+  </div>
+</main>
+<script src="reconcile.js"></script>
+<script>
+(function () {
+  "use strict";
+  var el = function (id) { return document.getElementById(id); };
+  var last = null;
+
+  function wireDrop(dropId, textareaId) {
+    var drop = el(dropId);
+    ["dragenter", "dragover"].forEach(function (ev) {
+      drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("over"); });
+    });
+    ["dragleave", "drop"].forEach(function (ev) {
+      drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("over"); });
+    });
+    drop.addEventListener("drop", function (e) {
+      var file = e.dataTransfer.files && e.dataTransfer.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        el(textareaId).value = String(reader.result || "");
+        drop.classList.add("ok");
+        drop.textContent = file.name;
+      };
+      reader.readAsText(file);
+    });
+  }
+
+  wireDrop("dropOrders", "orders");
+  wireDrop("dropPayments", "payments");
+
+  function stat(label, value, cls) {
+    return '<div class="stat ' + (cls || "") + '"><b>' + value + '</b>' + label + '</div>';
+  }
+
+  function cell(text) { return "<td>" + String(text === undefined ? "" : text) + "</td>"; }
+
+  function render(result) {
+    last = result;
+    var s = result.summary;
+    el("summary").innerHTML =
+      stat("order lines", s.order_lines) +
+      stat("payment rows", s.payment_rows) +
+      stat("paid", s.paid) +
+      stat("returns", s.returns, "warn") +
+      stat("failed checks", s.failed_checks, s.failed_checks ? "bad" : "") +
+      stat("not settled", s.unsettled, s.unsettled ? "warn" : "") +
+      stat("paid, no order line", s.orphan_rows, s.orphan_rows ? "bad" : "");
+
+    var cols = ["Invoice", "SKU", "Type", "Status", "Charges + 18%", "Offer", "Protection claim", "Bank says", "Expected", "What failed"];
+    el("lineTable").querySelector("thead").innerHTML = "<tr>" + cols.map(function (c) { return "<th>" + c + "</th>"; }).join("") + "</tr>";
+    el("lineTable").querySelector("tbody").innerHTML = result.lines.map(function (l) {
+      return "<tr>" +
+        cell(l.invoice_no) + cell(l.sku) + cell(l.type) +
+        '<td><span class="pill ' + l.status + '">' + l.status + "</span></td>" +
+        '<td class="num">' + l.charges_with_tax.toFixed(2) + "</td>" +
+        '<td class="num">' + (l.offer_amount === undefined ? "" : l.offer_amount.toFixed(2)) + "</td>" +
+        '<td class="num">' + (l.protection_fund_claim === undefined ? "" : l.protection_fund_claim.toFixed(2)) + "</td>" +
+        '<td class="num">' + (l.bank_settlement === undefined ? "" : l.bank_settlement.toFixed(2)) + "</td>" +
+        '<td class="num">' + (l.expected_settlement === undefined ? "" : l.expected_settlement.toFixed(2)) + "</td>" +
+        cell(l.failed.length ? l.failed.join("; ") : (l.note || "")) +
+        "</tr>";
+    }).join("");
+
+    el("orphanTable").querySelector("thead").innerHTML = "<tr><th>Invoice</th><th>SKU</th><th>Order id</th><th>Bank settlement</th><th>Note</th></tr>";
+    el("orphanTable").querySelector("tbody").innerHTML = result.orphans.length
+      ? result.orphans.map(function (o) {
+          return "<tr>" + cell(o.invoice_no) + cell(o.sku) + cell(o.order_id) +
+            '<td class="num">' + o.bank_settlement.toFixed(2) + "</td>" + cell(o.note) + "</tr>";
+        }).join("")
+      : '<tr><td colspan="5" class="muted">None. Every payment row has an order line.</td></tr>';
+
+    el("results").classList.remove("hidden");
+    el("download").disabled = false;
+  }
+
+  el("run").onclick = function () {
+    el("error").textContent = "";
+    try {
+      var orders = Reconcile.parseCSV(el("orders").value);
+      var payments = Reconcile.parseCSV(el("payments").value);
+      if (!orders.rows.length) throw new Error("The order sheet has no rows.");
+      if (!payments.rows.length) throw new Error("The payment report has no rows.");
+      if (orders.headers.indexOf("invoice_no") === -1) throw new Error('The order sheet needs an "invoice_no" column.');
+      if (payments.headers.indexOf("invoice_no") === -1) throw new Error('The payment report needs an "invoice_no" column.');
+      render(Reconcile.reconcile(orders, payments));
+    } catch (e) {
+      el("error").textContent = e.message;
+    }
+  };
+
+  el("download").onclick = function () {
+    if (!last) return;
+    var head = ["invoice_no", "sku", "type", "status", "charges_with_tax", "offer_amount", "offer_minus_share", "protection_fund_claim", "bank_settlement", "expected_settlement", "failed"];
+    var rows = [head.join(",")].concat(last.lines.map(function (l) {
+      return head.map(function (h) {
+        var v = l[h];
+        if (Array.isArray(v)) v = v.join("; ");
+        return '"' + String(v === undefined ? "" : v).replace(/"/g, '""') + '"';
+      }).join(",");
+    }));
+    var blob = new Blob([rows.join("\n")], { type: "text/csv" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "settlement-reconciliation.csv";
+    a.click();
+  };
+
+  el("demo").onclick = function () {
+    el("orders").value = [
+      "invoice_no,sku,type,selling_price,offer_amount,tcs,tds,settlement_amount",
+      "INV-2001,ABBF-2600,sale,1000.00,0,10,0,917.40",
+      "INV-2002,CDMX-1187,sale,800.00,100,0,0,852.80",
+      "INV-2003,EFBS-3073,sale,500.00,0,0,0,464.60",
+      "INV-2004,ABBF-2600,sale,1200.00,0,0,0,1129.20",
+      "INV-2004,GHBF-2812,return,600.00,0,0,0,600.00",
+      "INV-2005,GHBF-2812,sale,900.00,0,0,0,830.00"
+    ].join("\n");
+    el("payments").value = [
+      "invoice_no,sku,order_id,selling_price,charge_commission,charge_shipping,charge_other,tcs,tds,total_offer_amount,bank_settlement,protection_fund,share",
+      "INV-2001,ABBF-2600,ORD-8801,1000.00,50,20,0,10,0,0,917.40,0,0",
+      "INV-2002,CDMX-1187,ORD-8802,800.00,40,0,0,0,0,100.00,852.80,0,20",
+      "INV-2003,EFBS-3073,ORD-8803,500.00,30,0,0,0,0,0,460.00,0,0",
+      "INV-2004,ABBF-2600,ORD-8804,1200.00,60,0,0,0,0,0,1129.20,0,0",
+      "INV-2004,GHBF-2812,ORD-8805,600.00,20,0,0,0,0,0,600.00,0,0",
+      "INV-2999,ABCQ-1174,ORD-8999,300.00,10,0,0,0,0,0,282.00,0,0"
+    ].join("\n");
+    el("run").click();
+  };
+})();
+</script>
+</body>
+</html>
